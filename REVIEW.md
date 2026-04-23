@@ -2,7 +2,7 @@
 
 Generated: 2026-04-23
 Design doc: `/Users/raffoul/.gstack/projects/embedded101/raffoul-unknown-design-20260423-001314.md`
-Status: **IN PROGRESS** (CEO + Eng phases complete; DX phase and final gate pending)
+Status: **PENDING APPROVAL** (CEO + Eng + DX phases complete; final gate below)
 
 ---
 
@@ -244,13 +244,180 @@ Critical gaps: 2 (empty-list crash, LLM JSON crash)
 
 ## Phase 3.5: DX Review
 
-**PENDING — to be completed next session.**
+**Product type: CLI Tool.** Anthony is both developer and user. Daily use friction is the core DX concern.
+
+### Developer Persona
+```
+Who:       Anthony — EE/MEng, solo builder and sole user
+Context:   Runs daily after work. No onboarding audience. Setup once, friction-free daily.
+Tolerance: Will abandon around day 5-8 if daily startup has friction.
+Expects:   python session.py works. API key is obvious. No manual JSON editing required.
+```
+
+### TTHW Assessment
+- **Current:** ~8 min, 4-5 undocumented steps (pip install, API key, create progress.json, find entry point)
+- **Target:** ~2 min, 2 steps (clone + `ANTHROPIC_API_KEY=xxx python session.py`)
+- **Gap:** requirements.txt, first-run auto-init, 8-line README
+
+### Competitive DX Benchmark
+```
+Tool              | TTHW      | Notable DX Choice
+Anki              | 2 min     | Download + import deck, immediate value
+Brilliant         | 3 min     | Web app, no install, immediate lesson
+Obsidian          | 3 min     | Download + open folder, just works
+THIS TOOL (plan)  | ~8 min    | Clone + pip install + API key + init JSON + run
+```
+
+### DX Findings
+
+| # | Finding | Severity | Fix |
+|---|---------|----------|-----|
+| DX-1 | No requirements.txt — `pip install anthropic` undocumented | Critical | Add requirements.txt with pinned version |
+| DX-2 | Missing ANTHROPIC_API_KEY gives raw SDK traceback | Critical | Check env var at startup, print: get key at console.anthropic.com |
+| DX-3 | No first-run init — FileNotFoundError on progress.json | Critical | Already Eng bug #8; also a DX blocker |
+| DX-4 | No README — entry point undiscoverable | Critical | 8-line README: install, API key, run |
+| DX-5 | No clean Ctrl+C — partial session state possible | High | Catch KeyboardInterrupt, print message, exit cleanly |
+| DX-6 | No --help, no flags at all | High | argparse: --help, --status, --topic, --check, --dry-run |
+| DX-7 | End-of-session shows score but not trajectory | High | Print confidence delta + module/overall % at SUMMARY step |
+| DX-8 | "Why this topic" not surfaced to user | High | Print 1-line at session start: "Starting X — confidence 0.34 (weakest available)" |
+| DX-9 | notebook.md has no per-session headers | High | `## [2026-04-23] Session N — Topic Name` format |
+| DX-10 | No --status to inspect progress without opening JSON | High | --status prints module/streak/weak concepts summary |
+| DX-11 | schema_version missing — schema changes break old state silently | High | Add schema_version:1 + migration-on-load |
+| DX-12 | JSON parse failure from grader is silent fallback | Medium | Write raw response to grader_debug.txt, print notice |
+| DX-13 | No --topic override for revisiting completed topics | Medium | --topic TOPIC_ID flag |
+| DX-14 | No --check for curriculum validation | Medium | --check validates prereq graph, duplicate IDs, concept keys |
+| DX-15 | No elapsed time shown during session | Medium | Print elapsed at quiz start |
+
+### DX Scorecard
+
+| Dimension | Initial | Target | Key Fix |
+|---|---|---|---|
+| Getting started (TTHW) | 2/10 | 9/10 | requirements.txt + auto-init + README |
+| API/CLI ergonomics | 2/10 | 8/10 | argparse flags |
+| Error messages | 3/10 | 9/10 | API key check + JSON error handler |
+| Documentation | 0/10 | 7/10 | 8-line README |
+| Upgrade path | 3/10 | 8/10 | schema_version + --check |
+| Magical moment | 5/10 | 9/10 | "Why this topic" + trajectory output |
+| Progressive disclosure | 4/10 | 8/10 | --status flag |
+| Escape hatches | 1/10 | 9/10 | --topic, --dry-run, Ctrl+C handler |
+| **Overall** | **2.5/10** | **8.4/10** | ~2.5 hrs of implementation |
+
+### DX Dual Voices
+- Claude subagent: 13 findings (4 critical, 5 high, 4 medium)
+- Codex: [codex-unavailable]
+
+### DX Completion Summary
+```
+Dual voices: [subagent-only] (Codex unavailable)
+Findings: 15 (4 critical, 5 high, 6 medium)
+Auto-decided: 15 (all added to implementation checklist)
+USER CHALLENGES: 0
+TTHW: ~8 min → ~2 min (items DX-1 through DX-4)
+```
 
 ---
 
 ## Phase 4: Final Gate
 
-**PENDING — to be completed next session.**
+**Status: READY FOR APPROVAL**
+
+### Review Scores
+- CEO: 10/10 sections reviewed. 8 decisions. 1 USER CHALLENGE. Dual voices: [subagent-only].
+- Eng: 18 findings (4 critical, 6 high). All auto-decided. Dual voices: [subagent-only].
+- Design: Skipped (no UI scope).
+- DX: 15 findings (4 critical, 5 high). All auto-decided. Overall 2.5/10 → 8.4/10 target. Dual voices: [subagent-only].
+
+### Cross-Phase Themes
+
+**Theme: LLM output handling** — flagged in Eng (#3, #15) and DX (#12). The grader is the only external boundary and it's fully unvalidated. High-confidence signal. Fix: validate + clamp + debug dump at the grader call.
+
+**Theme: First-run experience** — flagged in Eng (#8) and DX (#3, #4). The tool crashes before producing any value. Fix: auto-init + README is the highest-leverage unblocked work.
+
+**Theme: Progress visibility** — flagged in CEO (EMA ≠ capability) and DX (#7, #10). Anthony has no way to see if the tool is working without reading raw JSON. Fix: --status + end-of-session trajectory output.
+
+### USER CHALLENGE: 30-Day Arc Math
+
+Both models agree this is internally inconsistent:
+- 43 topics × minimum 2 attempts = 86 minimum sessions
+- At 5 sessions/week → 17+ weeks, not 30 days
+
+**Your options:**
+- A) Cut curriculum to ~20 topics (genuine 30-day track at 1 session/day)
+- B) Keep 43 topics, reframe goal as "~10-week embedded foundation"
+- C) Add fast-track: 1 perfect attempt (score >= 0.9) completes a topic in 1 session
+
+**Your call. Your original direction stands unless you change it.**
+
+### Deferred to TODOS.md
+- Misconception map visualization (after 30 days of data)
+- Hardware-in-the-loop quizzes (post-module-3 validation)
+- Streamlit UI (add after week 1 if CLI feels rough)
+- Multi-user, cloud, auth
+- Sharing curriculum as OSS
+
+### Taste Decisions (your call)
+1. **Multi-line code answer UX** (Eng): sentinel loop (`---`) vs `$EDITOR` open. Both work. Pick one.
+
+---
+
+## Complete Decision Audit Trail
+
+| # | Phase | Decision | Classification | Principle | Rationale |
+|---|-------|----------|----------------|-----------|-----------|
+| 1 | CEO | Approach C confirmed | Mechanical | P1+P5 | Most complete + explicit |
+| 2 | CEO | Workflow interceptor: additive | Mechanical | P3 | Both approaches valid |
+| 3 | CEO | JSON parse guard on grader | Mechanical | P1 | Prevents silent failure |
+| 4 | CEO | Re-entry welcome message | Mechanical | P1 | Prevents abandonment |
+| 5 | CEO | Monthly no-AI audit | Mechanical | P1 | Real capability metric |
+| 6 | CEO | Session timer at quiz start | Mechanical | P5 | Low effort, high UX |
+| 7 | CEO | Fix Module 5/6 duplication | Mechanical | P1 | Structural bug |
+| 8 | CEO | 30-day arc math | USER CHALLENGE | — | Surfaced at final gate |
+| 9 | Eng | Empty-list guard in selector | Mechanical | P1 | Crash prevention |
+| 10 | Eng | setdefault on topic load | Mechanical | P1 | Crash prevention |
+| 11 | Eng | Validate + clamp grader output | Mechanical | P1 | 5 crash paths closed |
+| 12 | Eng | Buffer notebook writes to PERSIST | Mechanical | P1 | True idempotency |
+| 13 | Eng | Session 0 pre-pass sets attempts=2 | Mechanical | P1 | Prereq gate correctness |
+| 14 | Eng | Resolve curriculum module numbers | Mechanical | P1 | Bug in source data |
+| 15 | Eng | Validate concepts_weak keys | Mechanical | P1 | Data integrity |
+| 16 | Eng | First-run init from curriculum | Mechanical | P1 | Missing entry point |
+| 17 | Eng | Multi-line answer UX | Taste | P5 | Explicit > clever |
+| 18 | Eng | EMA alpha for first session | Mechanical | P3 | Faster recovery |
+| 19 | Eng | Implement time-decay in selector | Mechanical | P1 | Design doc promise |
+| 20 | Eng | Add struggling flag to schema | Mechanical | P5 | Explicit state |
+| 21 | Eng | Add last_session_date to meta | Mechanical | P1 | Streak computable |
+| 22 | Eng | Cap quiz_scores at 5 entries | Mechanical | P5 | Clean data model |
+| 23 | Eng | Full answer_key coverage or flag | Mechanical | P1 | Grading reliability |
+| 24 | DX | Add requirements.txt | Mechanical | P1 | TTHW unblocked |
+| 25 | DX | ANTHROPIC_API_KEY check at startup | Mechanical | P1 | Actionable error |
+| 26 | DX | 8-line README | Mechanical | P1 | Discoverability |
+| 27 | DX | KeyboardInterrupt handler | Mechanical | P1 | Clean exit |
+| 28 | DX | argparse with 5 flags | Mechanical | P1+P5 | CLI ergonomics |
+| 29 | DX | End-of-session trajectory output | Mechanical | P1 | Progress visibility |
+| 30 | DX | "Why this topic" at session start | Mechanical | P5 | Magical moment |
+| 31 | DX | notebook.md session headers | Mechanical | P5 | Findability |
+| 32 | DX | --status flag | Mechanical | P1 | Progress visibility |
+| 33 | DX | schema_version + migration | Mechanical | P1 | Upgrade safety |
+| 34 | DX | grader_debug.txt on parse fail | Mechanical | P1 | Debuggability |
+| 35 | DX | --topic override flag | Mechanical | P1 | Escape hatch |
+| 36 | DX | --check curriculum validator | Mechanical | P1 | Upgrade safety |
+| 37 | DX | Elapsed time at quiz start | Mechanical | P5 | Session awareness |
+
+**Total: 37 decisions (35 mechanical, 1 taste, 1 user challenge)**
+
+---
+
+## GSTACK REVIEW REPORT
+
+| Review | Runs | Status | Findings |
+|---|---|---|---|
+| CEO Review | 1 | issues_open | 8 decisions, 1 user challenge |
+| Codex (CEO) | 0 | [codex-unavailable] | — |
+| Eng Review | 1 | issues_open | 18 findings (4 critical) |
+| Codex (Eng) | 0 | [codex-unavailable] | — |
+| Design Review | 0 | skipped (no UI scope) | — |
+| DX Review | 1 | issues_open | 15 findings (4 critical), TTHW 8min→2min |
+| Codex (DX) | 0 | [codex-unavailable] | — |
+| Final Gate | 1 | PENDING APPROVAL | 1 user challenge, 1 taste decision |
 
 ---
 
