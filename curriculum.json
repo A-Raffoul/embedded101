@@ -1,0 +1,322 @@
+[
+  {
+    "id": "von_neumann_vs_harvard",
+    "name": "Von Neumann vs Harvard — why it matters for embedded",
+    "module": 1,
+    "prereqs": [],
+    "concepts": ["von_neumann", "harvard", "unified_bus", "instruction_data_separation"],
+    "answer_key": {
+      "von_neumann": "Single bus for instructions and data — CPU can't fetch next instruction while reading data memory",
+      "harvard": "Separate buses for instructions and data — allows simultaneous fetch and data access, common in microcontrollers",
+      "unified_bus": "Von Neumann bottleneck: memory bandwidth shared between code fetch and data access",
+      "instruction_data_separation": "Harvard lets you place code in flash and data in SRAM with independent access paths"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://developer.arm.com/documentation/ddi0337/latest", "title": "ARM Cortex-M3 TRM"}
+    ]
+  },
+  {
+    "id": "arm_cortex_pipeline",
+    "name": "ARM Cortex-M pipeline and registers",
+    "module": 1,
+    "prereqs": ["von_neumann_vs_harvard"],
+    "concepts": ["pipeline", "registers", "xpsr", "branch_penalty"],
+    "answer_key": {
+      "pipeline": "3-stage fetch-decode-execute on Cortex-M3/M4; branch flushes pipeline — 3-cycle penalty",
+      "registers": "R0-R12 general purpose; R13=SP (MSP/PSP), R14=LR (return address), R15=PC",
+      "xpsr": "Combined program status: APSR (flags N,Z,C,V), IPSR (exception number), EPSR (thumb bit)",
+      "branch_penalty": "Branch costs 3 cycles to refill pipeline; conditional branches predicted not-taken"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://developer.arm.com/documentation/dui0552/latest", "title": "Cortex-M3 Devices Generic User Guide"}
+    ]
+  },
+  {
+    "id": "memory_map",
+    "name": "Memory map: flash, SRAM, peripherals",
+    "module": 1,
+    "prereqs": ["von_neumann_vs_harvard"],
+    "concepts": ["memory_regions", "flash_sram_split", "peripheral_mapping", "mmio"],
+    "answer_key": {
+      "memory_regions": "ARM Cortex-M has 4GB address space: 0x00000000 code, 0x20000000 SRAM, 0x40000000 peripherals, 0xE0000000 system",
+      "flash_sram_split": "Flash is non-volatile (code+const), SRAM is volatile (stack+heap+globals); sizes chip-specific",
+      "peripheral_mapping": "Peripherals appear as memory addresses — GPIOA at 0x40020000 on STM32F4",
+      "mmio": "Memory-mapped I/O: read/write peripheral registers like variables, but must use volatile to prevent compiler optimization"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://www.st.com/resource/en/reference_manual/rm0090.pdf", "title": "STM32F4 Reference Manual"}
+    ]
+  },
+  {
+    "id": "interrupts_nvic",
+    "name": "Interrupts and the NVIC",
+    "module": 1,
+    "prereqs": ["arm_cortex_pipeline", "memory_map"],
+    "concepts": ["interrupt_vector", "nvic", "preemption", "isr_stack"],
+    "answer_key": {
+      "interrupt_vector": "Vector table at 0x00000000: array of function pointers, index 0=stack top, index 1=reset handler, index 16+=IRQs",
+      "nvic": "Nested Vectored Interrupt Controller: handles priority, preemption, and tail-chaining of up to 240 IRQs",
+      "preemption": "Higher-priority IRQ can interrupt a running ISR; NVIC saves/restores context (R0-R3,R12,LR,PC,xPSR) automatically",
+      "isr_stack": "ISR uses the same MSP stack; keep ISRs short, no blocking — stack overflow is silent corruption"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://developer.arm.com/documentation/dui0552/latest", "title": "Cortex-M3 Generic User Guide — Exception Model"}
+    ]
+  },
+  {
+    "id": "stack_heap",
+    "name": "Stack and heap in constrained environments",
+    "module": 1,
+    "prereqs": ["memory_map"],
+    "concepts": ["stack_layout", "heap_fragmentation", "no_heap_rule", "stack_overflow"],
+    "answer_key": {
+      "stack_layout": "Stack grows down from top of SRAM; each function call pushes a frame (locals, saved regs, return addr)",
+      "heap_fragmentation": "Dynamic allocation (malloc/new) fragments heap over time — embedded systems avoid it to prevent unpredictable failures",
+      "no_heap_rule": "Common embedded rule: no dynamic allocation after init. Use static allocation, memory pools, or stack-only",
+      "stack_overflow": "ARM Cortex-M has no hardware stack guard by default; overflow silently corrupts heap or globals"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/cortex-m-rtos-context-switching", "title": "Interrupt Blog — Stack and Context"}
+    ]
+  },
+  {
+    "id": "dma",
+    "name": "DMA — moving data without the CPU",
+    "module": 1,
+    "prereqs": ["memory_map", "interrupts_nvic"],
+    "concepts": ["dma_transfer", "dma_channels", "dma_irq", "cpu_free"],
+    "answer_key": {
+      "dma_transfer": "DMA controller moves data between memory and peripherals independently; CPU programs source, dest, count, then is free",
+      "dma_channels": "Each DMA channel is tied to a peripheral request; e.g. USART1_RX triggers DMA2 Stream 2 Channel 4 on STM32F4",
+      "dma_irq": "DMA fires transfer-complete IRQ when done; CPU handles result in ISR rather than polling",
+      "cpu_free": "Without DMA: CPU executes load/store loop at ~5 cycles/byte. With DMA: CPU is free, bus handles transfer in parallel"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://www.st.com/resource/en/reference_manual/rm0090.pdf", "title": "STM32F4 Reference Manual — DMA Chapter"}
+    ]
+  },
+  {
+    "id": "sleep_modes",
+    "name": "Sleep modes: WFI, WFE, stop, standby",
+    "module": 2,
+    "prereqs": ["interrupts_nvic"],
+    "concepts": ["wfi", "wfe", "stop_mode", "standby_mode"],
+    "answer_key": {
+      "wfi": "Wait For Interrupt: halts CPU clock, peripherals run, wakes on any enabled IRQ — lowest latency sleep",
+      "wfe": "Wait For Event: like WFI but also wakes on events (SEV instruction, external events) — used in spin-locks",
+      "stop_mode": "Stops CPU + most clocks, retains SRAM and register state; wake latency ~few microseconds",
+      "standby_mode": "Deepest sleep: only RTC and wakeup pins active, SRAM lost; wake = full reset sequence"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://www.st.com/resource/en/application_note/an4365.pdf", "title": "STM32 Ultra-Low-Power Modes AN"}
+    ]
+  },
+  {
+    "id": "current_budgeting",
+    "name": "Current budgeting for battery-powered devices",
+    "module": 2,
+    "prereqs": ["sleep_modes"],
+    "concepts": ["average_current", "duty_cycle", "quiescent_current", "battery_life"],
+    "answer_key": {
+      "average_current": "I_avg = I_active * t_active/T + I_sleep * t_sleep/T; battery life = capacity_mAh / I_avg",
+      "duty_cycle": "Fraction of time spent active; 1% duty cycle at 10mA active + 10uA sleep = ~110uA average",
+      "quiescent_current": "Current consumed by voltage regulators and always-on peripherals even in deepest sleep — often dominates",
+      "battery_life": "CR2032 = 220mAh; at 100uA avg = 2200h = ~90 days. At 1mA avg = 220h = ~9 days"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/batteries-and-power-management", "title": "Interrupt Blog — Power Management"}
+    ]
+  },
+  {
+    "id": "realtime_vs_lowpower",
+    "name": "Real-time vs low-power tradeoffs",
+    "module": 2,
+    "prereqs": ["sleep_modes", "current_budgeting"],
+    "concepts": ["latency_vs_power", "wakeup_latency", "clock_scaling", "always_on"],
+    "answer_key": {
+      "latency_vs_power": "Faster response requires higher clock and shallower sleep — directly trades against power consumption",
+      "wakeup_latency": "Stop mode: ~3us wake; standby: ~50us + PLL lock; affects how responsive the system can be",
+      "clock_scaling": "Running at 8MHz instead of 168MHz cuts dynamic power ~20x; use lowest clock that meets timing",
+      "always_on": "Some tasks (RTC, watchdog) must stay active even in deep sleep — plan always-on current from the start"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/low-power-guide", "title": "Interrupt Blog — Low Power Guide"}
+    ]
+  },
+  {
+    "id": "cpp_bare_metal",
+    "name": "Why C++ differs on bare metal (no heap, no exceptions)",
+    "module": 3,
+    "prereqs": ["stack_heap"],
+    "concepts": ["no_exceptions", "no_rtti", "global_constructors", "freestanding"],
+    "answer_key": {
+      "no_exceptions": "Exception handling requires heap + unwinding tables; use -fno-exceptions to remove runtime overhead",
+      "no_rtti": "Run-time type information (dynamic_cast, typeid) needs heap; disable with -fno-rtti",
+      "global_constructors": "C++ global objects have constructors called before main() via .init_array — order is undefined, avoid globals with side effects",
+      "freestanding": "Freestanding C++: no standard library except <cstdint>, <type_traits>, <limits>; no cout, no std::string"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/c-plus-plus-on-embedded", "title": "Interrupt Blog — C++ on Embedded"}
+    ]
+  },
+  {
+    "id": "volatile_const_restrict",
+    "name": "volatile, const, restrict — what they mean in hardware context",
+    "module": 3,
+    "prereqs": ["cpp_bare_metal", "memory_map"],
+    "concepts": ["volatile_mmio", "const_flash", "restrict_alias", "optimizer_impact"],
+    "answer_key": {
+      "volatile_mmio": "volatile tells compiler: this memory can change outside program flow — required for MMIO registers, ISR-shared variables",
+      "const_flash": "const global placed in .rodata section → stored in flash, not copied to SRAM; saves RAM",
+      "restrict_alias": "restrict tells compiler: this pointer is the only way to access this memory — enables better optimization in math-heavy code",
+      "optimizer_impact": "Without volatile on MMIO: compiler may cache register value in CPU register and never re-read — bug that only appears in release builds"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/tips-for-writing-portable-embedded-software", "title": "Interrupt Blog — Portable Embedded C"}
+    ]
+  },
+  {
+    "id": "linker_scripts",
+    "name": "Linker scripts — what .text, .data, .bss actually are",
+    "module": 3,
+    "prereqs": ["memory_map", "cpp_bare_metal"],
+    "concepts": ["text_section", "data_section", "bss_section", "startup_copy"],
+    "answer_key": {
+      "text_section": ".text: compiled code and read-only data → lives in flash at fixed address",
+      "data_section": ".data: initialized globals (int x=5) → stored in flash at LMA, copied to SRAM at VMA by startup code",
+      "bss_section": ".bss: zero-initialized globals (int x) → not stored in flash, startup code zeroes this region in SRAM",
+      "startup_copy": "Before main(): startup.s copies .data from flash to SRAM, then zeroes .bss — if startup is wrong, globals have garbage values"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/how-to-write-linker-scripts-for-firmware", "title": "Interrupt Blog — Linker Scripts"}
+    ]
+  },
+  {
+    "id": "static_analysis_ub",
+    "name": "Static analysis and undefined behavior in embedded",
+    "module": 3,
+    "prereqs": ["cpp_bare_metal", "volatile_const_restrict"],
+    "concepts": ["undefined_behavior", "signed_overflow", "strict_aliasing", "static_analysis_tools"],
+    "answer_key": {
+      "undefined_behavior": "UB: behavior the C++ standard doesn't define — compiler assumes it never happens and optimizes accordingly, producing wrong code",
+      "signed_overflow": "Signed integer overflow is UB; compiler may assume it never occurs and remove bounds checks — use unsigned or __builtin_add_overflow",
+      "strict_aliasing": "Accessing memory through incompatible pointer types is UB; use memcpy or unions for type punning, not pointer casts",
+      "static_analysis_tools": "cppcheck, clang-tidy, PC-lint catch UB patterns at compile time; run in CI before flashing"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/undefined-behavior-firmware", "title": "Interrupt Blog — UB in Firmware"}
+    ]
+  },
+  {
+    "id": "zephyr_architecture",
+    "name": "Zephyr's architecture — kernel, drivers, HAL",
+    "module": 4,
+    "prereqs": ["interrupts_nvic", "cpp_bare_metal"],
+    "concepts": ["zephyr_kernel", "zephyr_hal", "zephyr_driver_model", "west_tool"],
+    "answer_key": {
+      "zephyr_kernel": "Zephyr kernel: preemptive scheduler, threads, semaphores, mutexes, message queues — all statically allocated",
+      "zephyr_hal": "HAL (Hardware Abstraction Layer): vendor-provided register definitions and low-level init, sits below drivers",
+      "zephyr_driver_model": "Drivers implement a device_api struct of function pointers; app calls gpio_pin_set() → driver vtable → HAL register write",
+      "west_tool": "west: Zephyr's meta-tool — manages repos, builds (west build), flashes (west flash), runs tests"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://docs.zephyrproject.org/latest/kernel/index.html", "title": "Zephyr Kernel Docs"}
+    ]
+  },
+  {
+    "id": "devicetree",
+    "name": "Devicetree — what it is and why Zephyr uses it",
+    "module": 4,
+    "prereqs": ["zephyr_architecture"],
+    "concepts": ["dts_format", "binding", "chosen_node", "devicetree_vs_kconfig"],
+    "answer_key": {
+      "dts_format": "Devicetree source (.dts): tree of nodes describing hardware — board has GPIO, UART, I2C nodes with reg, interrupts, clocks properties",
+      "binding": "Binding (.yaml): schema that defines what properties a node type must have — links .dts property names to driver struct fields",
+      "chosen_node": "/chosen node: selects which nodes are used for console, flash storage, etc. — driver-neutral hardware assignment",
+      "devicetree_vs_kconfig": "Devicetree: what hardware exists and how it's connected. Kconfig: which software features to compile in"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://docs.zephyrproject.org/latest/build/dts/index.html", "title": "Zephyr Devicetree Docs"}
+    ]
+  },
+  {
+    "id": "zephyr_threads",
+    "name": "Threads and the scheduler",
+    "module": 4,
+    "prereqs": ["zephyr_architecture", "interrupts_nvic"],
+    "concepts": ["thread_creation", "preemption_coop", "semaphore", "thread_stack"],
+    "answer_key": {
+      "thread_creation": "K_THREAD_DEFINE(name, stack_size, entry_fn, p1, p2, p3, priority, options, delay) — static allocation at compile time",
+      "preemption_coop": "Priority 0-14: preemptive (higher priority preempts). Priority -1 to -128: cooperative (yield explicitly). ISRs always preempt threads",
+      "semaphore": "k_sem: binary or counting semaphore for signaling between ISR and thread; k_sem_give() in ISR is safe, k_sem_take() blocks thread",
+      "thread_stack": "Each thread needs its own stack — K_THREAD_STACK_DEFINE; size in bytes, must account for deepest call chain + ISR frame"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://docs.zephyrproject.org/latest/kernel/services/threads/index.html", "title": "Zephyr Threads Docs"}
+    ]
+  },
+  {
+    "id": "zephyr_driver",
+    "name": "Writing your own Zephyr driver",
+    "module": 4,
+    "prereqs": ["devicetree", "zephyr_threads"],
+    "concepts": ["device_api", "driver_init", "dts_binding_custom", "pm_device"],
+    "answer_key": {
+      "device_api": "Define a struct of function pointers matching the subsystem API (e.g. gpio_driver_api); assign in DEVICE_DT_INST_DEFINE()",
+      "driver_init": "Init function called at boot by Zephyr's init infrastructure; priority level controls order relative to other drivers",
+      "dts_binding_custom": "Custom binding .yaml file in dts/bindings/; defines compatible string and required properties for your device node",
+      "pm_device": "Power management: implement pm_device_action_cb to handle SUSPEND/RESUME actions from the power manager"
+    },
+    "resources": [
+      {"type": "doc", "url": "https://docs.zephyrproject.org/latest/kernel/drivers/index.html", "title": "Zephyr Driver Model Docs"}
+    ]
+  },
+  {
+    "id": "layered_architecture",
+    "name": "Layered architecture — HAL, drivers, services, app",
+    "module": 5,
+    "prereqs": ["zephyr_architecture"],
+    "concepts": ["hal_layer", "driver_layer", "service_layer", "dependency_direction"],
+    "answer_key": {
+      "hal_layer": "HAL: direct register access, no abstraction, chip-specific — only the driver layer talks to HAL",
+      "driver_layer": "Drivers: implement a hardware-neutral API (gpio_pin_set, uart_send) — app never calls HAL directly",
+      "service_layer": "Services: business logic on top of drivers (sensor_manager, comm_protocol) — testable without hardware",
+      "dependency_direction": "Dependencies point downward only: app → services → drivers → HAL. Never skip a layer. Makes unit testing possible"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/firmware-code-architecture", "title": "Interrupt Blog — Firmware Architecture"}
+    ]
+  },
+  {
+    "id": "unit_testing_embedded",
+    "name": "Unit testing embedded C++ — GoogleTest, mocking hardware",
+    "module": 5,
+    "prereqs": ["layered_architecture", "cpp_bare_metal"],
+    "concepts": ["host_testing", "mock_hal", "googletest", "test_double"],
+    "answer_key": {
+      "host_testing": "Run tests on host machine (x86), not on target — faster iteration, no hardware needed for logic tests",
+      "mock_hal": "Replace HAL layer with mock: record calls, return canned values — driver tests run without physical registers",
+      "googletest": "TEST(SuiteName, TestName) { EXPECT_EQ(actual, expected); } — compiles to native executable, not firmware",
+      "test_double": "Test double: any replacement for a real dependency (mock, stub, fake) — mock verifies calls were made, stub just returns values"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/unit-testing-basics", "title": "Interrupt Blog — Unit Testing Basics"}
+    ]
+  },
+  {
+    "id": "ci_cd_embedded",
+    "name": "CI/CD for embedded — build, lint, test, flash artifacts",
+    "module": 5,
+    "prereqs": ["unit_testing_embedded"],
+    "concepts": ["cross_compile_ci", "static_analysis_ci", "artifact_storage", "qemu_testing"],
+    "answer_key": {
+      "cross_compile_ci": "CI builds firmware with arm-none-eabi-gcc in a Docker container — catches compile errors before hardware",
+      "static_analysis_ci": "Run cppcheck + clang-tidy in CI pipeline; fail build on new warnings — prevents UB accumulation",
+      "artifact_storage": "Store .bin/.elf artifacts per commit — enables bisecting regressions and flashing specific builds",
+      "qemu_testing": "Zephyr supports QEMU targets (qemu_cortex_m3): run Zephyr unit tests in CI without physical hardware"
+    },
+    "resources": [
+      {"type": "article", "url": "https://interrupt.memfault.com/blog/continuous-integration-firmware", "title": "Interrupt Blog — CI for Firmware"}
+    ]
+  }
+]
